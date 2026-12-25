@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "Сытый и Живой VI",
+  "short_name": "Сытый и Живой",
+  "description": "Помощник по питанию после острого панкреатита: таймер, светофор еды, ИИ-сканер, препараты и уведомления.",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c061c",
+  "theme_color": "#190d33",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
