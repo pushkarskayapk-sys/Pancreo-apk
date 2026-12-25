@@ -34,6 +34,39 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Add VIBRATE permission and custom icons
+        run: |
+          python3 -c '
+          import os, re
+          from PIL import Image
+
+          manifest = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest, "r", encoding="utf-8") as f:
+              xml = f.read()
+          if "android.permission.VIBRATE" not in xml:
+              xml = re.sub(r"(<application\b)", r"<uses-permission android:name=\"android.permission.VIBRATE\" />\n    \1", xml, count=1)
+              with open(manifest, "w", encoding="utf-8") as f:
+                  f.write(xml)
+
+          src = "www/icon-512.png"
+          if os.path.exists(src):
+              img = Image.open(src).convert("RGBA")
+              sizes = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              for folder, sz in sizes.items():
+                  d = os.path.join("android/app/src/main/res", folder)
+                  os.makedirs(d, exist_ok=True)
+                  r = img.resize((sz, sz), Image.LANCZOS)
+                  r.save(os.path.join(d, "ic_launcher.png"))
+                  r.save(os.path.join(d, "ic_launcher_round.png"))
+                  r.save(os.path.join(d, "ic_launcher_foreground.png"))
+          '
+
       - name: Build Debug APK
         run: |
           cd android
