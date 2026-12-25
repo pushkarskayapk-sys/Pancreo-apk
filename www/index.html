@@ -2719,17 +2719,40 @@
           const sys = `Ты помощник по питанию после острого билиарного панкреатита. Актуальный этап: ${pi.stageLabelLong} (${timelineCtx}). Строгость: ${state.settings.aiStrict}. Если в блюде есть хотя бы один запрещённый/жирный/жареный ингредиент, ставь "red" для всего блюда. НИКОГДА не утверждай, что какой-то продукт «нейтрализует» жирное или вредное. Верни строго JSON: {"name":string,"status":"green"|"yellow"|"red","summary":string}.`;
           const parts = [{ text: text || 'Оцени этот продукт/состав по фото.' }];
           if (imgBase64) parts.push({ inlineData: { mimeType: mimeType || 'image/jpeg', data: imgBase64 } });
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: ctrl.signal,
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: sys }] },
-              contents: [{ role: 'user', parts }],
-              generationConfig: { responseMimeType: 'application/json' }
-            })
+          const reqBody = JSON.stringify({
+            systemInstruction: { parts: [{ text: sys }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig: { responseMimeType: 'application/json' }
           });
+          const tryGen = (m) => fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal, body: reqBody }
+          );
+          let activeModel = model;
+          let res = await tryGen(activeModel);
+          if (res.status === 404) {
+            try {
+              const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, { signal: ctrl.signal });
+              if (listRes.ok) {
+                const listData = await listRes.json();
+                const avail = (listData.models || [])
+                  .filter(x => (x.supportedGenerationMethods || []).includes('generateContent'))
+                  .map(x => String(x.name || '').replace(/^models\//, ''))
+                  .filter(Boolean);
+                const pick = avail.find(n => /gemini-2\.5-flash$/i.test(n))
+                  || avail.find(n => /gemini-2\.0-flash/i.test(n))
+                  || avail.find(n => /gemini-.*flash/i.test(n))
+                  || avail.find(n => /gemini/i.test(n))
+                  || avail[0];
+                if (pick && pick !== activeModel) {
+                  activeModel = pick;
+                  state.settings.aiModel = pick;
+                  saveState();
+                  res = await tryGen(activeModel);
+                }
+              }
+            } catch (_) {}
+          }
 
           if (!res.ok) {
             let apiMsg = '';
@@ -3225,6 +3248,7 @@
             <button type="button" class="btn-cyan" id="sExp">⬇ Экспорт JSON</button>
             <label class="btn-outline" style="text-align:center;cursor:pointer">⬆ Импорт<input type="file" id="sImp" accept=".json,application/json" style="display:none"></label>
           </div>
+          <button type="button" class="btn-primary" id="sSaveClose" style="margin-top:12px">Сохранить и закрыть</button>
           <button type="button" class="btn-danger" id="sReset" style="margin-top:6px">Сбросить все данные</button>
         `, (b) => {
           const updateRangeHint = () => {
@@ -3423,6 +3447,18 @@
             r.onerror = () => { toast('Ошибка чтения файла'); input.value = ''; };
             r.readAsText(f);
           };
+          const btnSave = b.querySelector('#sSaveClose');
+          if (btnSave) {
+            btnSave.onclick = () => {
+              const keyEl = b.querySelector('#sKey');
+              const modEl = b.querySelector('#sMod');
+              if (keyEl) st.aiKey = keyEl.value.trim();
+              if (modEl && isValidModel(modEl.value.trim())) st.aiModel = modEl.value.trim();
+              saveState();
+              closeSheet();
+              toast('Настройки сохранены');
+            };
+          }
           b.querySelector('#sReset').onclick = openConfirmReset;
 
           if (focusSection === 'period') {
