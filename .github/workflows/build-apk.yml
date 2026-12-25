@@ -37,17 +37,25 @@ jobs:
       - name: Add VIBRATE permission and custom icons
         run: |
           pip install --quiet pillow
-          python3 -c '
-          import os, re
+          python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
           from PIL import Image
 
-          manifest = "android/app/src/main/AndroidManifest.xml"
-          with open(manifest, "r", encoding="utf-8") as f:
-              xml = f.read()
-          if "android.permission.VIBRATE" not in xml:
-              xml = re.sub(r"(<application\b)", r"<uses-permission android:name=\"android.permission.VIBRATE\" />\n    \1", xml, count=1)
-              with open(manifest, "w", encoding="utf-8") as f:
-                  f.write(xml)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
+
+          tree = ET.parse(manifest_path)
+          root = tree.getroot()
+          perm_name = f"{{{ANDROID_NS}}}name"
+          has_vibrate = any(
+              elem.tag == "uses-permission" and elem.attrib.get(perm_name) == "android.permission.VIBRATE"
+              for elem in root
+          )
+          if not has_vibrate:
+              perm = ET.Element("uses-permission", {perm_name: "android.permission.VIBRATE"})
+              root.insert(0, perm)
+              tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
           src = "www/icon-512.png"
           if os.path.exists(src):
@@ -66,7 +74,7 @@ jobs:
                   r.save(os.path.join(d, "ic_launcher.png"))
                   r.save(os.path.join(d, "ic_launcher_round.png"))
                   r.save(os.path.join(d, "ic_launcher_foreground.png"))
-          '
+          PY
 
       - name: Build Debug APK
         run: |
