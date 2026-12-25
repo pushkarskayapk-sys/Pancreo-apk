@@ -36,6 +36,7 @@ jobs:
 
       - name: Add VIBRATE permission and custom icons
         run: |
+          pip install --quiet pillow
           python3 -c '
           import os, re
           from PIL import Image
