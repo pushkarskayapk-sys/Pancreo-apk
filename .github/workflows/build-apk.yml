@@ -25,7 +25,9 @@ jobs:
           java-version: '17'
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm install
+          npm install @capacitor/haptics
 
       - name: Add Android platform and sync
         run: |
