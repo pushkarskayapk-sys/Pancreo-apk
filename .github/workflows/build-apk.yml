@@ -26,8 +26,311 @@ jobs:
 
       - name: Install dependencies
         run: |
-          npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps @capacitor/haptics
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+          if ! node -e "const p=require('./package.json'); const d=Object.assign({},p.dependencies,p.devDependencies); process.exit(d['@capacitor/haptics']?0:1)" 2>/dev/null; then
+            echo "INFO: @capacitor/haptics not in package.json, trying safe install..."
+            npm install --no-save --legacy-peer-deps @capacitor/haptics || echo "WARNING: @capacitor/haptics install failed, will use navigator.vibrate fallback"
+          fi
+
+      - name: Patch sound, vibration engine and settings UI
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, re
+
+          web_dirs = ["www"]
+          for cfg_name in ("capacitor.config.json", "capacitor.config.ts", "capacitor.config.js"):
+              if os.path.exists(cfg_name):
+                  try:
+                      with open(cfg_name, "r", encoding="utf-8", errors="ignore") as f:
+                          raw = f.read()
+                      if cfg_name.endswith(".json"):
+                          data = json.loads(raw)
+                          wd = data.get("webDir")
+                          if wd and wd not in web_dirs:
+                              web_dirs.append(wd)
+                      else:
+                          m = re.search(r"webDir\s*:\s*['\"]([^'\"]+)['\"]", raw)
+                          if m and m.group(1) not in web_dirs:
+                              web_dirs.append(m.group(1))
+                  except Exception as exc:
+                      print(f"WARNING: Could not parse {cfg_name}: {exc}")
+
+          targets = []
+          for wd in web_dirs:
+              targets.extend(glob.glob(os.path.join(wd, "**/index.html"), recursive=True))
+          for fallback_dir in ("dist", "build", "public"):
+              if fallback_dir not in web_dirs:
+                  targets.extend(glob.glob(os.path.join(fallback_dir, "**/index.html"), recursive=True))
+          if not targets and os.path.exists("index.html"):
+              targets = ["index.html"]
+          targets = sorted(set(targets))
+
+          if not targets:
+              print("WARNING: No index.html targets found for alert engine patch")
+
+          START_MARK = "<!-- SYTYI_ALERT_ENGINE_START -->"
+          END_MARK = "<!-- SYTYI_ALERT_ENGINE_END -->"
+
+          snippet = '''<!-- SYTYI_ALERT_ENGINE_START -->
+          <style>
+            #sytyi-alert-fab {
+              position: fixed;
+              right: 14px;
+              bottom: 18px;
+              z-index: 9998;
+              background: #1f2937;
+              color: #fff;
+              border: 1px solid rgba(255,255,255,0.18);
+              border-radius: 999px;
+              padding: 10px 14px;
+              font-size: 13px;
+              font-family: system-ui, -apple-system, sans-serif;
+              box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+            }
+            #sytyi-alert-panel {
+              display: none;
+              position: fixed;
+              left: 12px;
+              right: 12px;
+              bottom: 68px;
+              z-index: 9999;
+              background: #111827;
+              color: #f9fafb;
+              border: 1px solid rgba(255,255,255,0.16);
+              border-radius: 16px;
+              padding: 14px;
+              font-family: system-ui, -apple-system, sans-serif;
+              box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+            }
+            #sytyi-alert-panel.open { display: block; }
+            #sytyi-alert-panel h4 { margin: 0 0 10px; font-size: 15px; }
+            #sytyi-alert-panel label { display: block; font-size: 12px; color: #cbd5e1; margin: 8px 0 4px; }
+            #sytyi-alert-panel select {
+              width: 100%;
+              padding: 8px 10px;
+              border-radius: 10px;
+              border: 1px solid #374151;
+              background: #1f2937;
+              color: #fff;
+              font-size: 14px;
+            }
+            #sytyi-alert-actions { display: flex; gap: 8px; margin-top: 12px; }
+            #sytyi-alert-actions button {
+              flex: 1;
+              padding: 10px;
+              border: none;
+              border-radius: 10px;
+              font-size: 14px;
+              font-weight: 600;
+            }
+            #sytyi-btn-test { background: #2563eb; color: #fff; }
+            #sytyi-btn-close { background: #374151; color: #e5e7eb; }
+          </style>
+          <button id="sytyi-alert-fab" type="button">Звук / Вибро</button>
+          <div id="sytyi-alert-panel">
+            <h4>Настройка звука и вибрации</h4>
+            <label for="sytyi-sound-select">Тип звука</label>
+            <select id="sytyi-sound-select">
+              <option value="gong">Мягкий гонг</option>
+              <option value="chime">Колокольчик</option>
+              <option value="beep">Двойной сигнал</option>
+              <option value="silent">Без звука</option>
+            </select>
+            <label for="sytyi-vib-select">Тип вибрации</label>
+            <select id="sytyi-vib-select">
+              <option value="double">Двойная</option>
+              <option value="short">Короткая</option>
+              <option value="pulse">Пульс (3 раза)</option>
+              <option value="off">Без вибрации</option>
+            </select>
+            <div id="sytyi-alert-actions">
+              <button id="sytyi-btn-test" type="button">Тест</button>
+              <button id="sytyi-btn-close" type="button">Закрыть</button>
+            </div>
+          </div>
+          <script>
+          (function () {
+            if (window.__sytyiAlertHooked) return;
+            window.__sytyiAlertHooked = true;
+
+            const STORAGE_KEY = 'sytyi_alert_config_v1';
+            const origSetTimeout = window.setTimeout.bind(window);
+            let sharedAudioCtx = null;
+            let lastTimerAlertAt = 0;
+
+            const PATTERNS = {
+              off: [],
+              short: [200],
+              double: [220, 120, 220],
+              pulse: [140, 90, 140, 90, 300]
+            };
+            const TONES = {
+              silent: null,
+              gong: [523.25, 392.0],
+              chime: [659.25, 880.0, 659.25],
+              beep: [740.0, 740.0]
+            };
+
+            function getAudioCtx() {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return null;
+              if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+                sharedAudioCtx = new AudioCtx();
+              }
+              return sharedAudioCtx;
+            }
+
+            function loadConfig() {
+              try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) return Object.assign({ sound: 'gong', vibration: 'double' }, JSON.parse(raw));
+              } catch (e) {}
+              return { sound: 'gong', vibration: 'double' };
+            }
+
+            function saveConfig(cfg) {
+              window.sytyiAlertConfig = cfg;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); } catch (e) {}
+            }
+
+            function waitMs(ms) {
+              return new Promise((r) => origSetTimeout(r, ms));
+            }
+
+            async function triggerHaptics(patternKey) {
+              const seq = PATTERNS[patternKey] || PATTERNS.double;
+              if (!seq.length) return;
+              try {
+                const haptics = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+                if (haptics && typeof haptics.vibrate === 'function') {
+                  for (let i = 0; i < seq.length; i += 2) {
+                    const dur = Math.min(Math.max(seq[i], 80), 1000);
+                    await haptics.vibrate({ duration: dur });
+                    if (seq[i + 1]) {
+                      await waitMs(seq[i + 1]);
+                    }
+                  }
+                  return;
+                }
+              } catch (e) {}
+              try {
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                  navigator.vibrate(seq);
+                }
+              } catch (e) {}
+            }
+
+            async function triggerTone(soundKey) {
+              const notes = TONES[soundKey];
+              if (!notes || !notes.length) return;
+              try {
+                const ctx = getAudioCtx();
+                if (!ctx) return;
+                if (ctx.state === 'suspended') {
+                  await ctx.resume();
+                }
+                let t = ctx.currentTime;
+                notes.forEach((freq) => {
+                  const osc = ctx.createOscillator();
+                  const gain = ctx.createGain();
+                  osc.type = 'sine';
+                  osc.frequency.setValueAtTime(freq, t);
+                  gain.gain.setValueAtTime(0.001, t);
+                  gain.gain.exponentialRampToValueAtTime(0.14, t + 0.02);
+                  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+                  osc.connect(gain);
+                  gain.connect(ctx.destination);
+                  osc.start(t);
+                  osc.stop(t + 0.26);
+                  t += 0.28;
+                });
+              } catch (e) {}
+            }
+
+            window.sytyiAlertConfig = loadConfig();
+
+            window.sytyiTestAlert = async function (soundKey, vibrationKey) {
+              const cfg = {
+                sound: soundKey || window.sytyiAlertConfig.sound || 'gong',
+                vibration: vibrationKey || window.sytyiAlertConfig.vibration || 'double'
+              };
+              saveConfig(cfg);
+              await Promise.all([triggerTone(cfg.sound), triggerHaptics(cfg.vibration)]);
+            };
+
+            function hookTimers() {
+              window.setTimeout = function (fn, delay, ...args) {
+                if (typeof fn === 'function' && typeof delay === 'number' && delay >= 5000) {
+                  const wrapped = function (...fArgs) {
+                    const res = fn.apply(this, fArgs);
+                    const now = Date.now();
+                    if (now - lastTimerAlertAt > 1500) {
+                      lastTimerAlertAt = now;
+                      const cfg = window.sytyiAlertConfig || loadConfig();
+                      Promise.all([triggerTone(cfg.sound), triggerHaptics(cfg.vibration)]).catch(() => {});
+                    }
+                    return res;
+                  };
+                  return origSetTimeout(wrapped, delay, ...args);
+                }
+                return origSetTimeout(fn, delay, ...args);
+              };
+            }
+
+            function initUI() {
+              hookTimers();
+              const fab = document.getElementById('sytyi-alert-fab');
+              const panel = document.getElementById('sytyi-alert-panel');
+              const soundSel = document.getElementById('sytyi-sound-select');
+              const vibSel = document.getElementById('sytyi-vib-select');
+              const btnTest = document.getElementById('sytyi-btn-test');
+              const btnClose = document.getElementById('sytyi-btn-close');
+              if (!fab || !panel || !soundSel || !vibSel || !btnTest || !btnClose) return;
+
+              soundSel.value = window.sytyiAlertConfig.sound;
+              vibSel.value = window.sytyiAlertConfig.vibration;
+
+              fab.addEventListener('click', () => panel.classList.toggle('open'));
+              btnClose.addEventListener('click', () => panel.classList.remove('open'));
+              soundSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
+              vibSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
+              btnTest.addEventListener('click', () => window.sytyiTestAlert(soundSel.value, vibSel.value));
+            }
+
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', initUI);
+            } else {
+              initUI();
+            }
+          })();
+          </script>
+          <!-- SYTYI_ALERT_ENGINE_END -->'''
+
+          for path in targets:
+              with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                  html = f.read()
+              start_pos = html.find(START_MARK)
+              end_pos = html.find(END_MARK)
+              if start_pos != -1 and end_pos != -1 and end_pos > start_pos:
+                  html = html[:start_pos] + snippet + html[end_pos + len(END_MARK):]
+              elif start_pos != -1 or end_pos != -1:
+                  print(f"WARNING: Broken alert engine markers in {path}, appending clean block")
+                  if "</body>" in html:
+                      html = html.replace("</body>", snippet + "\n</body>", 1)
+                  else:
+                      html = html + "\n" + snippet
+              elif "</body>" in html:
+                  html = html.replace("</body>", snippet + "\n</body>", 1)
+              else:
+                  html = html + "\n" + snippet
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(html)
+              print(f"INFO: Patched {path}")
+          PY
 
       - name: Add Android platform and sync
         run: |
@@ -38,26 +341,28 @@ jobs:
 
       - name: Add VIBRATE permission and custom icons
         run: |
-          pip install --quiet pillow
+          pip install --quiet pillow || pip install --quiet --break-system-packages pillow
           python3 - <<'PY'
-          import os, xml.etree.ElementTree as ET
+          import glob, os, re
           from PIL import Image
 
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          ANDROID_NS = "http://schemas.android.com/apk/res/android"
-          ET.register_namespace("android", ANDROID_NS)
-
-          tree = ET.parse(manifest_path)
-          root = tree.getroot()
-          perm_name = f"{{{ANDROID_NS}}}name"
-          has_vibrate = any(
-              elem.tag == "uses-permission" and elem.attrib.get(perm_name) == "android.permission.VIBRATE"
-              for elem in root
-          )
-          if not has_vibrate:
-              perm = ET.Element("uses-permission", {perm_name: "android.permission.VIBRATE"})
-              root.insert(0, perm)
-              tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+          manifests = glob.glob("android/**/src/main/AndroidManifest.xml", recursive=True)
+          if not manifests:
+              print("WARNING: No AndroidManifest.xml found under android/")
+          for manifest_path in manifests:
+              with open(manifest_path, "r", encoding="utf-8") as f:
+                  xml = f.read()
+              if "android.permission.VIBRATE" not in xml:
+                  perm_line = '    <uses-permission android:name="android.permission.VIBRATE" />\n'
+                  xml_new, count = re.subn(r"(<application\b)", perm_line + r"\1", xml, count=1)
+                  if count:
+                      with open(manifest_path, "w", encoding="utf-8") as f:
+                          f.write(xml_new)
+                      print(f"INFO: Added VIBRATE permission to {manifest_path}")
+                  else:
+                      print(f"WARNING: <application> tag not found in {manifest_path}")
+              else:
+                  print(f"INFO: VIBRATE permission already present in {manifest_path}")
 
           src = "www/icon-512.png"
           if os.path.exists(src):
@@ -76,6 +381,12 @@ jobs:
                   r.save(os.path.join(d, "ic_launcher.png"))
                   r.save(os.path.join(d, "ic_launcher_round.png"))
                   r.save(os.path.join(d, "ic_launcher_foreground.png"))
+              anydpi_dir = "android/app/src/main/res/mipmap-anydpi-v26"
+              if os.path.isdir(anydpi_dir):
+                  print(f"INFO: adaptive icon dir present: {anydpi_dir} -> {os.listdir(anydpi_dir)}")
+              print("INFO: Custom icons generated successfully")
+          else:
+              print("WARNING: www/icon-512.png not found")
           PY
 
       - name: Build Debug APK
