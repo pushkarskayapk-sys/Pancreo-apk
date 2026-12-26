@@ -114,7 +114,7 @@ jobs:
               position: fixed;
               inset: 0;
               z-index: 10010;
-              background: rgba(0,0,0,0.65);
+              background: rgba(0,0,0,0.68);
               padding: 16px;
               align-items: center;
               justify-content: center;
@@ -124,7 +124,7 @@ jobs:
             #sytyi-meal-modal {
               width: 100%;
               max-width: 440px;
-              max-height: 85vh;
+              max-height: 86vh;
               overflow-y: auto;
               background: #14111f;
               color: #f9fafb;
@@ -133,7 +133,7 @@ jobs:
               padding: 16px;
               box-shadow: 0 18px 42px rgba(0,0,0,0.65);
             }
-            #sytyi-meal-modal h3 { margin: 0 0 10px; font-size: 17px; }
+            #sytyi-meal-modal h3 { margin: 0 0 10px; font-size: 18px; }
             .sytyi-field-label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 5px; }
             .sytyi-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
             .sytyi-chip {
@@ -144,17 +144,40 @@ jobs:
               color: #e5e7eb;
               font-size: 12px;
             }
-            .sytyi-chip.active { background: #ea580c; border-color: #fb923c; color: #fff; }
+            .sytyi-chip.active { background: #06b6d4; border-color: #67e8f9; color: #0b1220; font-weight: 600; }
             #sytyi-meal-input {
               width: 100%;
               box-sizing: border-box;
-              padding: 10px 12px;
+              padding: 11px 12px;
               border-radius: 12px;
               border: 1px solid #3f3a56;
               background: #1e1a2e;
               color: #fff;
               font-size: 14px;
             }
+            #sytyi-autocomplete-list {
+              display: none;
+              flex-direction: column;
+              gap: 4px;
+              margin-top: 6px;
+              max-height: 150px;
+              overflow-y: auto;
+              background: #1b1629;
+              border: 1px solid rgba(255,255,255,0.12);
+              border-radius: 12px;
+              padding: 6px;
+            }
+            #sytyi-autocomplete-list.open { display: flex; }
+            .sytyi-ac-item {
+              text-align: left;
+              padding: 8px 10px;
+              border: none;
+              border-radius: 8px;
+              background: transparent;
+              color: #f3f4f6;
+              font-size: 13px;
+            }
+            .sytyi-ac-item:active { background: rgba(255,255,255,0.1); }
             .sytyi-checks { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
             .sytyi-check-row {
               display: flex;
@@ -165,7 +188,7 @@ jobs:
               background: #1e1a2e;
               font-size: 14px;
             }
-            .sytyi-check-row input { width: 18px; height: 18px; accent-color: #ea580c; }
+            .sytyi-check-row input { width: 18px; height: 18px; accent-color: #10b981; }
             #sytyi-meal-actions { display: flex; gap: 8px; margin-top: 14px; }
             #sytyi-meal-actions button {
               flex: 1;
@@ -175,7 +198,7 @@ jobs:
               font-size: 14px;
               font-weight: 600;
             }
-            #sytyi-meal-save { background: #ea580c; color: #fff; }
+            #sytyi-meal-save { background: linear-gradient(90deg, #06b6d4, #22c55e); color: #08121a; }
             #sytyi-meal-cancel { background: #374151; color: #e5e7eb; }
             #sytyi-meal-log { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
             .sytyi-log-item {
@@ -191,18 +214,23 @@ jobs:
           <div id="sytyi-meal-backdrop" role="dialog" aria-modal="true">
             <div id="sytyi-meal-modal">
               <h3 id="sytyi-meal-title">Приём пищи</h3>
-              <span class="sytyi-field-label">Быстрый выбор продуктов</span>
+              <span class="sytyi-field-label">Быстрый выбор</span>
               <div class="sytyi-chips" id="sytyi-meal-chips"></div>
-              <label class="sytyi-field-label" for="sytyi-meal-input">Что ели (можно вписать вручную)</label>
-              <input id="sytyi-meal-input" type="text" placeholder="Например: минтай на пару, каша, пюре..." />
+              <label class="sytyi-field-label" for="sytyi-meal-input">Что ели (с автоподбором)</label>
+              <input id="sytyi-meal-input" type="text" autocomplete="off" placeholder="Начните вводить: минтай, каша, зефир..." />
+              <div id="sytyi-autocomplete-list"></div>
               <div class="sytyi-checks">
                 <label class="sytyi-check-row">
                   <input id="sytyi-check-tea" type="checkbox" />
-                  <span>Чай</span>
+                  <span>Зелёный чай</span>
                 </label>
                 <label class="sytyi-check-row">
                   <input id="sytyi-check-hofitol" type="checkbox" />
                   <span>Хофитол</span>
+                </label>
+                <label class="sytyi-check-row">
+                  <input id="sytyi-check-omeprazole" type="checkbox" />
+                  <span>Омепразол</span>
                 </label>
               </div>
               <div id="sytyi-meal-actions">
@@ -220,14 +248,21 @@ jobs:
 
             const STORAGE_KEY = 'sytyi_alert_config_v1';
             const MEAL_LOG_KEY = 'sytyi_meal_entries_v1';
+            const FOOD_DB = [
+              'Минтай на пару', 'Треска запечённая', 'Хек отварной', 'Свиная вырезка без жира',
+              'Индейка (филе)', 'Куриная грудка', 'Зелёный чай некрепкий', 'Чёрный чай некрепкий',
+              'Молоко 1:1 с водой', 'Зефир', 'Банан', 'Яблоко запечённое', 'Овсянка на воде',
+              'Гречка', 'Рис отварной', 'Картофельное пюре', 'Кабачок тушёный', 'Суп-пюре овощной',
+              'Творог нежирный', 'Сухарики белые'
+            ];
             const QUICK_FOODS = [
-              'Минтай на пару', 'Треска', 'Хек', 'Индейка', 'Куриная грудка',
-              'Рис', 'Гречка', 'Овсянка', 'Картофельное пюре', 'Кабачок'
+              'Минтай на пару', 'Треска запечённая', 'Индейка (филе)', 'Куриная грудка',
+              'Рис отварной', 'Гречка', 'Овсянка на воде', 'Картофельное пюре', 'Зефир', 'Банан'
             ];
             const origSetTimeout = window.setTimeout.bind(window);
             let sharedAudioCtx = null;
             let lastTimerAlertAt = 0;
-            let activeSlotLabel = 'Приём пищи';
+            let activeSlotLabel = 'Основное';
             let selectedChips = new Set();
 
             const PATTERNS = {
@@ -434,8 +469,9 @@ jobs:
               }
               box.innerHTML = list.map((item) => {
                 const flags = [];
-                if (item.tea) flags.push('Чай');
+                if (item.tea) flags.push('Зелёный чай');
                 if (item.hofitol) flags.push('Хофитол');
+                if (item.omeprazole) flags.push('Омепразол');
                 const flagText = flags.length ? ' · ' + flags.join(', ') : '';
                 const foodText = item.foods || 'Без указания продуктов';
                 return '<div class="sytyi-log-item">' +
@@ -445,20 +481,64 @@ jobs:
               }).join('');
             }
 
+            function renderAutocomplete(query) {
+              const listBox = document.getElementById('sytyi-autocomplete-list');
+              const input = document.getElementById('sytyi-meal-input');
+              if (!listBox || !input) return;
+              const q = (query || '').trim().toLowerCase();
+              const parts = q.split(',');
+              const lastPart = (parts[parts.length - 1] || '').trim();
+              if (!lastPart) {
+                listBox.innerHTML = '';
+                listBox.classList.remove('open');
+                return;
+              }
+              const matches = FOOD_DB.filter((item) => item.toLowerCase().includes(lastPart)).slice(0, 6);
+              if (!matches.length) {
+                listBox.innerHTML = '';
+                listBox.classList.remove('open');
+                return;
+              }
+              listBox.innerHTML = '';
+              matches.forEach((food) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'sytyi-ac-item';
+                btn.textContent = food;
+                btn.addEventListener('click', () => {
+                  const rawParts = input.value.split(',');
+                  rawParts[rawParts.length - 1] = ' ' + food;
+                  input.value = rawParts.join(',').replace(/^\s+/, '') + ', ';
+                  listBox.innerHTML = '';
+                  listBox.classList.remove('open');
+                  input.focus();
+                });
+                listBox.appendChild(btn);
+              });
+              listBox.classList.add('open');
+            }
+
             function openMealModal(slotLabel) {
               const backdrop = document.getElementById('sytyi-meal-backdrop');
               const title = document.getElementById('sytyi-meal-title');
               const input = document.getElementById('sytyi-meal-input');
+              const listBox = document.getElementById('sytyi-autocomplete-list');
               const tea = document.getElementById('sytyi-check-tea');
               const hofitol = document.getElementById('sytyi-check-hofitol');
-              if (!backdrop || !title || !input || !tea || !hofitol) return;
+              const omeprazole = document.getElementById('sytyi-check-omeprazole');
+              if (!backdrop || !title || !input || !tea || !hofitol || !omeprazole) return;
 
-              activeSlotLabel = (slotLabel || 'Приём пищи').trim().slice(0, 60);
+              activeSlotLabel = (slotLabel || 'Основное').trim().slice(0, 60);
               title.textContent = activeSlotLabel;
               selectedChips = new Set();
               input.value = '';
+              if (listBox) {
+                listBox.innerHTML = '';
+                listBox.classList.remove('open');
+              }
               tea.checked = false;
               hofitol.checked = false;
+              omeprazole.checked = false;
               document.querySelectorAll('#sytyi-meal-chips .sytyi-chip').forEach((el) => el.classList.remove('active'));
               renderMealLog();
               backdrop.classList.add('open');
@@ -469,23 +549,24 @@ jobs:
               if (backdrop) backdrop.classList.remove('open');
             }
 
-            function isMealTriggerElement(el) {
+            function findMainMealButton(el) {
               if (!el || el.closest('#sytyi-meal-modal') || el.closest('#sytyi-settings-card')) {
-                return false;
+                return null;
               }
-              const target = el.closest('button, [role="button"], .meal-slot, .meal-card, [data-meal]');
-              if (!target) return false;
-              const txt = (target.innerText || target.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-              if (!txt || txt.length > 80) return false;
-              return (
-                txt.includes('приём пищи') ||
-                txt.includes('прием пищи') ||
-                txt.includes('завтрак') ||
-                txt.includes('обед') ||
-                txt.includes('ужин') ||
-                txt.includes('перекус') ||
-                target.hasAttribute('data-meal')
-              );
+              let cur = el;
+              for (let depth = 0; cur && cur !== document.body && depth < 5; depth++) {
+                const txt = (cur.innerText || cur.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                if (txt && txt.length <= 45) {
+                  if (txt.includes('основное') || txt.includes('сытный приём') || txt.includes('сытный прием')) {
+                    return { el: cur, label: 'Основное · Сытный приём' };
+                  }
+                  if (txt.includes('перекус') || txt.includes('чай / зефир')) {
+                    return { el: cur, label: 'Перекус' };
+                  }
+                }
+                cur = cur.parentElement;
+              }
+              return null;
             }
 
             function hookTimers() {
@@ -512,10 +593,11 @@ jobs:
               const input = document.getElementById('sytyi-meal-input');
               const tea = document.getElementById('sytyi-check-tea');
               const hofitol = document.getElementById('sytyi-check-hofitol');
+              const omeprazole = document.getElementById('sytyi-check-omeprazole');
               const saveBtn = document.getElementById('sytyi-meal-save');
               const cancelBtn = document.getElementById('sytyi-meal-cancel');
               const backdrop = document.getElementById('sytyi-meal-backdrop');
-              if (!chipsBox || !input || !tea || !hofitol || !saveBtn || !cancelBtn || !backdrop) return;
+              if (!chipsBox || !input || !tea || !hofitol || !omeprazole || !saveBtn || !cancelBtn || !backdrop) return;
 
               chipsBox.innerHTML = '';
               QUICK_FOODS.forEach((food) => {
@@ -535,8 +617,10 @@ jobs:
                 chipsBox.appendChild(btn);
               });
 
+              input.addEventListener('input', () => renderAutocomplete(input.value));
+
               saveBtn.addEventListener('click', () => {
-                const manual = input.value.trim();
+                const manual = input.value.replace(/,\s*$/, '').trim();
                 const merged = Array.from(selectedChips);
                 if (manual) merged.push(manual);
                 const list = loadMeals();
@@ -548,7 +632,8 @@ jobs:
                   time: hh + ':' + mm,
                   foods: merged.join(', '),
                   tea: !!tea.checked,
-                  hofitol: !!hofitol.checked
+                  hofitol: !!hofitol.checked,
+                  omeprazole: !!omeprazole.checked
                 });
                 saveMeals(list.slice(0, 100));
                 closeMealModal();
@@ -560,10 +645,9 @@ jobs:
               });
 
               document.addEventListener('click', (e) => {
-                if (!isMealTriggerElement(e.target)) return;
-                const trigger = e.target.closest('button, [role="button"], .meal-slot, .meal-card, [data-meal]');
-                const label = trigger ? (trigger.innerText || trigger.textContent || 'Приём пищи').replace(/\s+/g, ' ').trim() : 'Приём пищи';
-                openMealModal(label);
+                const match = findMainMealButton(e.target);
+                if (!match) return;
+                openMealModal(match.label);
               }, true);
 
               window.sytyiOpenMealModal = openMealModal;
