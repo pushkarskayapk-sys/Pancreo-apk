@@ -36,7 +36,7 @@ jobs:
             npm install --no-save --legacy-peer-deps @capacitor/haptics || echo "WARNING: @capacitor/haptics install failed, will use navigator.vibrate fallback"
           fi
 
-      - name: Patch sound, vibration engine and settings UI
+      - name: Patch sound, vibration engine, meal modal and settings integration
         run: |
           python3 - <<'PY'
           import glob, json, os, re
@@ -77,90 +77,158 @@ jobs:
 
           snippet = '''<!-- SYTYI_ALERT_ENGINE_START -->
           <style>
-            #sytyi-alert-fab {
-              position: fixed;
-              right: 14px;
-              bottom: 18px;
-              z-index: 9998;
-              background: #1f2937;
-              color: #fff;
-              border: 1px solid rgba(255,255,255,0.18);
-              border-radius: 999px;
-              padding: 10px 14px;
-              font-size: 13px;
-              font-family: system-ui, -apple-system, sans-serif;
-              box-shadow: 0 6px 18px rgba(0,0,0,0.35);
-            }
-            #sytyi-alert-panel {
-              display: none;
-              position: fixed;
-              left: 12px;
-              right: 12px;
-              bottom: 68px;
-              z-index: 9999;
-              background: #111827;
+            .sytyi-settings-card {
+              margin: 14px 0;
+              padding: 14px;
+              border-radius: 16px;
+              background: #14111f;
               color: #f9fafb;
               border: 1px solid rgba(255,255,255,0.16);
-              border-radius: 16px;
-              padding: 14px;
               font-family: system-ui, -apple-system, sans-serif;
-              box-shadow: 0 12px 32px rgba(0,0,0,0.5);
             }
-            #sytyi-alert-panel.open { display: block; }
-            #sytyi-alert-panel h4 { margin: 0 0 10px; font-size: 15px; }
-            #sytyi-alert-panel label { display: block; font-size: 12px; color: #cbd5e1; margin: 8px 0 4px; }
-            #sytyi-alert-panel select {
+            .sytyi-settings-card h4 { margin: 0 0 10px; font-size: 15px; }
+            .sytyi-settings-card label { display: block; font-size: 12px; color: #cbd5e1; margin: 8px 0 4px; }
+            .sytyi-settings-card select {
               width: 100%;
               padding: 8px 10px;
               border-radius: 10px;
-              border: 1px solid #374151;
-              background: #1f2937;
+              border: 1px solid #3f3a56;
+              background: #1e1a2e;
               color: #fff;
               font-size: 14px;
             }
-            #sytyi-alert-actions { display: flex; gap: 8px; margin-top: 12px; }
-            #sytyi-alert-actions button {
+            .sytyi-settings-actions { display: flex; gap: 8px; margin-top: 12px; }
+            .sytyi-settings-actions button {
               flex: 1;
               padding: 10px;
               border: none;
               border-radius: 10px;
               font-size: 14px;
               font-weight: 600;
+              background: #2563eb;
+              color: #fff;
             }
-            #sytyi-btn-test { background: #2563eb; color: #fff; }
-            #sytyi-btn-close { background: #374151; color: #e5e7eb; }
+
+            #sytyi-meal-backdrop {
+              display: none;
+              position: fixed;
+              inset: 0;
+              z-index: 10010;
+              background: rgba(0,0,0,0.65);
+              padding: 16px;
+              align-items: center;
+              justify-content: center;
+              font-family: system-ui, -apple-system, sans-serif;
+            }
+            #sytyi-meal-backdrop.open { display: flex; }
+            #sytyi-meal-modal {
+              width: 100%;
+              max-width: 440px;
+              max-height: 85vh;
+              overflow-y: auto;
+              background: #14111f;
+              color: #f9fafb;
+              border: 1px solid rgba(255,255,255,0.16);
+              border-radius: 18px;
+              padding: 16px;
+              box-shadow: 0 18px 42px rgba(0,0,0,0.65);
+            }
+            #sytyi-meal-modal h3 { margin: 0 0 10px; font-size: 17px; }
+            .sytyi-field-label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 5px; }
+            .sytyi-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+            .sytyi-chip {
+              padding: 6px 10px;
+              border-radius: 999px;
+              border: 1px solid #3f3a56;
+              background: #221d33;
+              color: #e5e7eb;
+              font-size: 12px;
+            }
+            .sytyi-chip.active { background: #ea580c; border-color: #fb923c; color: #fff; }
+            #sytyi-meal-input {
+              width: 100%;
+              box-sizing: border-box;
+              padding: 10px 12px;
+              border-radius: 12px;
+              border: 1px solid #3f3a56;
+              background: #1e1a2e;
+              color: #fff;
+              font-size: 14px;
+            }
+            .sytyi-checks { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+            .sytyi-check-row {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              padding: 9px 11px;
+              border-radius: 12px;
+              background: #1e1a2e;
+              font-size: 14px;
+            }
+            .sytyi-check-row input { width: 18px; height: 18px; accent-color: #ea580c; }
+            #sytyi-meal-actions { display: flex; gap: 8px; margin-top: 14px; }
+            #sytyi-meal-actions button {
+              flex: 1;
+              padding: 11px;
+              border: none;
+              border-radius: 12px;
+              font-size: 14px;
+              font-weight: 600;
+            }
+            #sytyi-meal-save { background: #ea580c; color: #fff; }
+            #sytyi-meal-cancel { background: #374151; color: #e5e7eb; }
+            #sytyi-meal-log { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+            .sytyi-log-item {
+              padding: 10px 12px;
+              border-radius: 12px;
+              background: #1d182d;
+              border: 1px solid rgba(255,255,255,0.08);
+              font-size: 13px;
+            }
+            .sytyi-log-meta { font-size: 11px; color: #a78bfa; margin-bottom: 3px; }
           </style>
-          <button id="sytyi-alert-fab" type="button">Звук / Вибро</button>
-          <div id="sytyi-alert-panel">
-            <h4>Настройка звука и вибрации</h4>
-            <label for="sytyi-sound-select">Тип звука</label>
-            <select id="sytyi-sound-select">
-              <option value="gong">Мягкий гонг</option>
-              <option value="chime">Колокольчик</option>
-              <option value="beep">Двойной сигнал</option>
-              <option value="silent">Без звука</option>
-            </select>
-            <label for="sytyi-vib-select">Тип вибрации</label>
-            <select id="sytyi-vib-select">
-              <option value="double">Двойная</option>
-              <option value="short">Короткая</option>
-              <option value="pulse">Пульс (3 раза)</option>
-              <option value="off">Без вибрации</option>
-            </select>
-            <div id="sytyi-alert-actions">
-              <button id="sytyi-btn-test" type="button">Тест</button>
-              <button id="sytyi-btn-close" type="button">Закрыть</button>
+
+          <div id="sytyi-meal-backdrop" role="dialog" aria-modal="true">
+            <div id="sytyi-meal-modal">
+              <h3 id="sytyi-meal-title">Приём пищи</h3>
+              <span class="sytyi-field-label">Быстрый выбор продуктов</span>
+              <div class="sytyi-chips" id="sytyi-meal-chips"></div>
+              <label class="sytyi-field-label" for="sytyi-meal-input">Что ели (можно вписать вручную)</label>
+              <input id="sytyi-meal-input" type="text" placeholder="Например: минтай на пару, каша, пюре..." />
+              <div class="sytyi-checks">
+                <label class="sytyi-check-row">
+                  <input id="sytyi-check-tea" type="checkbox" />
+                  <span>Чай</span>
+                </label>
+                <label class="sytyi-check-row">
+                  <input id="sytyi-check-hofitol" type="checkbox" />
+                  <span>Хофитол</span>
+                </label>
+              </div>
+              <div id="sytyi-meal-actions">
+                <button id="sytyi-meal-save" type="button">Сохранить</button>
+                <button id="sytyi-meal-cancel" type="button">Закрыть</button>
+              </div>
+              <div id="sytyi-meal-log"></div>
             </div>
           </div>
+
           <script>
           (function () {
             if (window.__sytyiAlertHooked) return;
             window.__sytyiAlertHooked = true;
 
             const STORAGE_KEY = 'sytyi_alert_config_v1';
+            const MEAL_LOG_KEY = 'sytyi_meal_entries_v1';
+            const QUICK_FOODS = [
+              'Минтай на пару', 'Треска', 'Хек', 'Индейка', 'Куриная грудка',
+              'Рис', 'Гречка', 'Овсянка', 'Картофельное пюре', 'Кабачок'
+            ];
             const origSetTimeout = window.setTimeout.bind(window);
             let sharedAudioCtx = null;
             let lastTimerAlertAt = 0;
+            let activeSlotLabel = 'Приём пищи';
+            let selectedChips = new Set();
 
             const PATTERNS = {
               off: [],
@@ -262,6 +330,164 @@ jobs:
               await Promise.all([triggerTone(cfg.sound), triggerHaptics(cfg.vibration)]);
             };
 
+            function buildSettingsCard() {
+              const card = document.createElement('div');
+              card.id = 'sytyi-settings-card';
+              card.className = 'sytyi-settings-card';
+              card.innerHTML =
+                '<h4>Звук и вибрация таймера</h4>' +
+                '<label for="sytyi-sound-select">Тип звука</label>' +
+                '<select id="sytyi-sound-select">' +
+                  '<option value="gong">Мягкий гонг</option>' +
+                  '<option value="chime">Колокольчик</option>' +
+                  '<option value="beep">Двойной сигнал</option>' +
+                  '<option value="silent">Без звука</option>' +
+                '</select>' +
+                '<label for="sytyi-vib-select">Тип вибрации</label>' +
+                '<select id="sytyi-vib-select">' +
+                  '<option value="double">Двойная</option>' +
+                  '<option value="short">Короткая</option>' +
+                  '<option value="pulse">Пульс (3 раза)</option>' +
+                  '<option value="off">Без вибрации</option>' +
+                '</select>' +
+                '<div class="sytyi-settings-actions">' +
+                  '<button id="sytyi-btn-test" type="button">Тест</button>' +
+                '</div>';
+
+              const soundSel = card.querySelector('#sytyi-sound-select');
+              const vibSel = card.querySelector('#sytyi-vib-select');
+              const btnTest = card.querySelector('#sytyi-btn-test');
+              soundSel.value = window.sytyiAlertConfig.sound;
+              vibSel.value = window.sytyiAlertConfig.vibration;
+
+              soundSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
+              vibSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
+              btnTest.addEventListener('click', () => window.sytyiTestAlert(soundSel.value, vibSel.value));
+              return card;
+            }
+
+            window.sytyiMountAlertSettings = function (container) {
+              if (!container) return false;
+              if (container.querySelector('#sytyi-settings-card')) return true;
+              const existing = document.getElementById('sytyi-settings-card');
+              if (existing && existing.parentElement) {
+                existing.parentElement.removeChild(existing);
+              }
+              container.appendChild(buildSettingsCard());
+              return true;
+            };
+
+            function findSettingsContainer() {
+              const direct = document.querySelector(
+                '#settings, .settings, #settings-screen, .settings-screen, #settings-panel, .settings-panel, [data-settings], [data-tab="settings"], [data-page="settings"]'
+              );
+              if (direct && direct.offsetParent !== null) return direct;
+
+              const headings = document.querySelectorAll('h1, h2, h3, h4, .modal-title, .sheet-title, .section-title');
+              for (let i = 0; i < headings.length; i++) {
+                const h = headings[i];
+                if (h.offsetParent === null) continue;
+                const txt = (h.textContent || '').trim().toLowerCase();
+                if (txt === 'настройки' || txt.startsWith('настройки ') || txt.includes('звук и вибр') || txt.includes('уведомлени')) {
+                  return h.closest('section, .card, .modal-body, .modal-content, .sheet-body, main, div') || h.parentElement;
+                }
+              }
+              return null;
+            }
+
+            function tryAutoMountSettings() {
+              const target = findSettingsContainer();
+              if (target) {
+                window.sytyiMountAlertSettings(target);
+              }
+            }
+
+            function observeSettingsView() {
+              tryAutoMountSettings();
+              if (typeof MutationObserver === 'function' && document.body) {
+                const obs = new MutationObserver(() => tryAutoMountSettings());
+                obs.observe(document.body, { childList: true, subtree: true });
+              }
+            }
+
+            function loadMeals() {
+              try {
+                const raw = localStorage.getItem(MEAL_LOG_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+              } catch (e) {
+                return [];
+              }
+            }
+
+            function saveMeals(list) {
+              try { localStorage.setItem(MEAL_LOG_KEY, JSON.stringify(list)); } catch (e) {}
+            }
+
+            function renderMealLog() {
+              const box = document.getElementById('sytyi-meal-log');
+              if (!box) return;
+              const list = loadMeals().slice(0, 12);
+              if (!list.length) {
+                box.innerHTML = '<div class="sytyi-log-item">Записей пока нет</div>';
+                return;
+              }
+              box.innerHTML = list.map((item) => {
+                const flags = [];
+                if (item.tea) flags.push('Чай');
+                if (item.hofitol) flags.push('Хофитол');
+                const flagText = flags.length ? ' · ' + flags.join(', ') : '';
+                const foodText = item.foods || 'Без указания продуктов';
+                return '<div class="sytyi-log-item">' +
+                  '<div class="sytyi-log-meta">' + item.slot + ' · ' + item.time + flagText + '</div>' +
+                  '<div>' + foodText.replace(/</g, '&lt;') + '</div>' +
+                '</div>';
+              }).join('');
+            }
+
+            function openMealModal(slotLabel) {
+              const backdrop = document.getElementById('sytyi-meal-backdrop');
+              const title = document.getElementById('sytyi-meal-title');
+              const input = document.getElementById('sytyi-meal-input');
+              const tea = document.getElementById('sytyi-check-tea');
+              const hofitol = document.getElementById('sytyi-check-hofitol');
+              if (!backdrop || !title || !input || !tea || !hofitol) return;
+
+              activeSlotLabel = (slotLabel || 'Приём пищи').trim().slice(0, 60);
+              title.textContent = activeSlotLabel;
+              selectedChips = new Set();
+              input.value = '';
+              tea.checked = false;
+              hofitol.checked = false;
+              document.querySelectorAll('#sytyi-meal-chips .sytyi-chip').forEach((el) => el.classList.remove('active'));
+              renderMealLog();
+              backdrop.classList.add('open');
+            }
+
+            function closeMealModal() {
+              const backdrop = document.getElementById('sytyi-meal-backdrop');
+              if (backdrop) backdrop.classList.remove('open');
+            }
+
+            function isMealTriggerElement(el) {
+              if (!el || el.closest('#sytyi-meal-modal') || el.closest('#sytyi-settings-card')) {
+                return false;
+              }
+              const target = el.closest('button, [role="button"], .meal-slot, .meal-card, [data-meal]');
+              if (!target) return false;
+              const txt = (target.innerText || target.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+              if (!txt || txt.length > 80) return false;
+              return (
+                txt.includes('приём пищи') ||
+                txt.includes('прием пищи') ||
+                txt.includes('завтрак') ||
+                txt.includes('обед') ||
+                txt.includes('ужин') ||
+                txt.includes('перекус') ||
+                target.hasAttribute('data-meal')
+              );
+            }
+
             function hookTimers() {
               window.setTimeout = function (fn, delay, ...args) {
                 if (typeof fn === 'function' && typeof delay === 'number' && delay >= 5000) {
@@ -281,24 +507,72 @@ jobs:
               };
             }
 
+            function initMealUI() {
+              const chipsBox = document.getElementById('sytyi-meal-chips');
+              const input = document.getElementById('sytyi-meal-input');
+              const tea = document.getElementById('sytyi-check-tea');
+              const hofitol = document.getElementById('sytyi-check-hofitol');
+              const saveBtn = document.getElementById('sytyi-meal-save');
+              const cancelBtn = document.getElementById('sytyi-meal-cancel');
+              const backdrop = document.getElementById('sytyi-meal-backdrop');
+              if (!chipsBox || !input || !tea || !hofitol || !saveBtn || !cancelBtn || !backdrop) return;
+
+              chipsBox.innerHTML = '';
+              QUICK_FOODS.forEach((food) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'sytyi-chip';
+                btn.textContent = food;
+                btn.addEventListener('click', () => {
+                  if (selectedChips.has(food)) {
+                    selectedChips.delete(food);
+                    btn.classList.remove('active');
+                  } else {
+                    selectedChips.add(food);
+                    btn.classList.add('active');
+                  }
+                });
+                chipsBox.appendChild(btn);
+              });
+
+              saveBtn.addEventListener('click', () => {
+                const manual = input.value.trim();
+                const merged = Array.from(selectedChips);
+                if (manual) merged.push(manual);
+                const list = loadMeals();
+                const now = new Date();
+                const hh = String(now.getHours()).padStart(2, '0');
+                const mm = String(now.getMinutes()).padStart(2, '0');
+                list.unshift({
+                  slot: activeSlotLabel,
+                  time: hh + ':' + mm,
+                  foods: merged.join(', '),
+                  tea: !!tea.checked,
+                  hofitol: !!hofitol.checked
+                });
+                saveMeals(list.slice(0, 100));
+                closeMealModal();
+              });
+
+              cancelBtn.addEventListener('click', closeMealModal);
+              backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) closeMealModal();
+              });
+
+              document.addEventListener('click', (e) => {
+                if (!isMealTriggerElement(e.target)) return;
+                const trigger = e.target.closest('button, [role="button"], .meal-slot, .meal-card, [data-meal]');
+                const label = trigger ? (trigger.innerText || trigger.textContent || 'Приём пищи').replace(/\s+/g, ' ').trim() : 'Приём пищи';
+                openMealModal(label);
+              }, true);
+
+              window.sytyiOpenMealModal = openMealModal;
+            }
+
             function initUI() {
               hookTimers();
-              const fab = document.getElementById('sytyi-alert-fab');
-              const panel = document.getElementById('sytyi-alert-panel');
-              const soundSel = document.getElementById('sytyi-sound-select');
-              const vibSel = document.getElementById('sytyi-vib-select');
-              const btnTest = document.getElementById('sytyi-btn-test');
-              const btnClose = document.getElementById('sytyi-btn-close');
-              if (!fab || !panel || !soundSel || !vibSel || !btnTest || !btnClose) return;
-
-              soundSel.value = window.sytyiAlertConfig.sound;
-              vibSel.value = window.sytyiAlertConfig.vibration;
-
-              fab.addEventListener('click', () => panel.classList.toggle('open'));
-              btnClose.addEventListener('click', () => panel.classList.remove('open'));
-              soundSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
-              vibSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
-              btnTest.addEventListener('click', () => window.sytyiTestAlert(soundSel.value, vibSel.value));
+              initMealUI();
+              observeSettingsView();
             }
 
             if (document.readyState === 'loading') {
