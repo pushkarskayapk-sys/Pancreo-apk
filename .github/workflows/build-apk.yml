@@ -296,6 +296,15 @@ jobs:
               return pad2(now.getHours()) + ':' + pad2(now.getMinutes());
             }
 
+            function formatIntervalPhrase(intervalMin) {
+              if (intervalMin === 90) return 'полтора часа';
+              if (intervalMin === 120) return 'два часа';
+              if (intervalMin === 150) return '2,5 часа';
+              if (intervalMin === 180) return 'три часа';
+              if (intervalMin % 60 === 0) return (intervalMin / 60) + ' ч';
+              return intervalMin + ' мин';
+            }
+
             function getSelectedIntervalMinutes() {
               const texts = document.querySelectorAll('button, [role="button"], .active, .selected');
               for (let i = 0; i < texts.length; i++) {
@@ -329,7 +338,49 @@ jobs:
               const mealDt = getMealDateFromTimeStr(timeInput.value);
               const intervalMin = getSelectedIntervalMinutes();
               const nextDt = new Date(mealDt.getTime() + intervalMin * 60000);
-              hint.textContent = 'Следующий приём примерно в ' + pad2(nextDt.getHours()) + ':' + pad2(nextDt.getMinutes()) + ' (интервал ' + intervalMin + ' мин)';
+              const isMain = (activeSlotLabel || '').toLowerCase().includes('основн');
+              const nextAction = isMain ? 'перекусить' : 'основной приём пищи';
+              hint.textContent = 'Следующий приём (' + nextAction + ') примерно в ' + pad2(nextDt.getHours()) + ':' + pad2(nextDt.getMinutes()) + ' (интервал ' + formatIntervalPhrase(intervalMin) + ')';
+            }
+
+            function buildMealNotificationBody(slotLabel, intervalMin) {
+              const isMain = (slotLabel || '').toLowerCase().includes('основн');
+              const elapsed = formatIntervalPhrase(intervalMin);
+              if (isMain) {
+                return 'Пора перекусить! Прошло ' + elapsed + ' после основного приёма пищи.';
+              }
+              return 'Пора на основной приём пищи! Прошло ' + elapsed + ' после перекуса.';
+            }
+
+            function syncLatestNativeFeedTime(chosenTime) {
+              if (!chosenTime) return;
+              const apply = () => {
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+                let node;
+                while ((node = walker.nextNode())) {
+                  const val = (node.nodeValue || '').trim();
+                  if (val === 'Лента за сегодня' || val.toLowerCase().includes('лента за сегодня')) {
+                    const card = node.parentElement && node.parentElement.parentElement;
+                    if (!card) continue;
+                    const timeNodes = card.querySelectorAll('span, div');
+                    for (let i = 0; i < timeNodes.length; i++) {
+                      const el = timeNodes[i];
+                      if (el.children.length === 0 && /^\d{1,2}:\d{2}$/.test((el.textContent || '').trim())) {
+                        el.textContent = chosenTime;
+                        return true;
+                      }
+                    }
+                  }
+                }
+                return false;
+              };
+              let tries = 0;
+              const tick = () => {
+                if (apply() || tries >= 8) return;
+                tries += 1;
+                origSetTimeout(tick, 180);
+              };
+              origSetTimeout(tick, 120);
             }
 
             function getLocalNotifPlugin() {
@@ -538,7 +589,7 @@ jobs:
                 const res = await scheduleSystemNotification(
                   ms,
                   'Сытый и Живой',
-                  'Тестовое напоминание: пора поесть или принять препарат'
+                  'Пора перекусить! Тестовое уведомление сработало.'
                 );
                 if (res.ok) {
                   setNativeNotifStatus('Уведомление поставлено на ' + pad2(res.at.getHours()) + ':' + pad2(res.at.getMinutes()) + ':' + pad2(res.at.getSeconds()) + '. Заблокируй экран и проверь шторку.', anchorEl);
@@ -684,7 +735,7 @@ jobs:
                     scheduleSystemNotification(
                       delay,
                       'Сытый и Живой',
-                      'Время следующего приёма пищи или препарата'
+                      'Пора поесть или принять препарат'
                     ).catch(() => {});
                   }
                   const wrapped = function (...fArgs) {
@@ -741,7 +792,7 @@ jobs:
                 const manual = input.value.replace(/,\s*$/, '').trim();
                 const merged = Array.from(selectedChips);
                 if (manual) merged.push(manual);
-                const chosenTime = timeInput.value || getCurrentTimeStr();
+                const chosenTime = (timeInput.value || '').trim() || getCurrentTimeStr();
                 const mealDt = getMealDateFromTimeStr(chosenTime);
                 const intervalMin = getSelectedIntervalMinutes();
                 const nextAtMs = mealDt.getTime() + intervalMin * 60000;
@@ -758,11 +809,14 @@ jobs:
                 });
                 saveMeals(list.slice(0, 100));
 
+                syncLatestNativeFeedTime(chosenTime);
+
                 if (delayToNextMs > 10000) {
+                  const bodyText = buildMealNotificationBody(activeSlotLabel, intervalMin);
                   scheduleSystemNotification(
                     delayToNextMs,
                     'Сытый и Живой',
-                    'Пора на следующий приём пищи (после ' + activeSlotLabel + ' в ' + chosenTime + ')'
+                    bodyText
                   ).catch(() => {});
                 }
                 closeMealModal();
