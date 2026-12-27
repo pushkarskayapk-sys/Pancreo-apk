@@ -81,6 +81,24 @@ jobs:
 
           snippet = r'''<!-- SYTYI_ALERT_ENGINE_START -->
           <style>
+            .sytyi-notif-box {
+              margin-top: 10px;
+              padding: 12px;
+              border-radius: 14px;
+              background: #14111f;
+              border: 1px solid rgba(255,255,255,0.16);
+              font-family: system-ui, -apple-system, sans-serif;
+            }
+            .sytyi-btn-test10 {
+              width: 100%;
+              padding: 11px 12px;
+              border: none;
+              border-radius: 12px;
+              background: #0d9488;
+              color: #ffffff;
+              font-size: 14px;
+              font-weight: 700;
+            }
             .sytyi-notif-status {
               margin-top: 8px;
               font-size: 12px;
@@ -301,8 +319,7 @@ jobs:
               const parts = (timeStr || getCurrentTimeStr()).split(':');
               const hh = Math.max(0, Math.min(23, parseInt(parts[0], 10) || now.getHours()));
               const mm = Math.max(0, Math.min(59, parseInt(parts[1], 10) || now.getMinutes()));
-              const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-              return dt;
+              return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
             }
 
             function updateTimeHint() {
@@ -312,9 +329,7 @@ jobs:
               const mealDt = getMealDateFromTimeStr(timeInput.value);
               const intervalMin = getSelectedIntervalMinutes();
               const nextDt = new Date(mealDt.getTime() + intervalMin * 60000);
-              const hh = pad2(nextDt.getHours());
-              const mm = pad2(nextDt.getMinutes());
-              hint.textContent = 'Следующий приём примерно в ' + hh + ':' + mm + ' (интервал ' + intervalMin + ' мин)';
+              hint.textContent = 'Следующий приём примерно в ' + pad2(nextDt.getHours()) + ':' + pad2(nextDt.getMinutes()) + ' (интервал ' + intervalMin + ' мин)';
             }
 
             function getLocalNotifPlugin() {
@@ -382,6 +397,52 @@ jobs:
                 return { ok: true, mode: 'native', at: atDate };
               }
               return { ok: false, mode: 'none', at: atDate };
+            }
+
+            function mountDedicatedTestButton() {
+              if (document.getElementById('sytyi-notif-box')) return;
+              const btns = document.querySelectorAll('button, [role="button"]');
+              let targetBtn = null;
+              for (let i = 0; i < btns.length; i++) {
+                const t = (btns[i].innerText || btns[i].textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                if (t.includes('проверить уведомление')) {
+                  targetBtn = btns[i];
+                  break;
+                }
+              }
+              if (!targetBtn || !targetBtn.parentElement) return;
+
+              const box = document.createElement('div');
+              box.id = 'sytyi-notif-box';
+              box.className = 'sytyi-notif-box';
+
+              const btn10 = document.createElement('button');
+              btn10.type = 'button';
+              btn10.className = 'sytyi-btn-test10';
+              btn10.textContent = 'Тест уведомления (10 сек)';
+
+              const statusEl = document.createElement('div');
+              statusEl.id = 'sytyi-native-notif-status';
+              statusEl.className = 'sytyi-notif-status';
+              statusEl.textContent = 'Нажми для проверки шторки (заблокируй экран после нажатия)';
+
+              btn10.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.sytyiTestNotification(10000, btn10);
+              });
+
+              box.appendChild(btn10);
+              box.appendChild(statusEl);
+              targetBtn.insertAdjacentElement('afterend', box);
+            }
+
+            function observeSettingsModal() {
+              mountDedicatedTestButton();
+              if (typeof MutationObserver === 'function' && document.body) {
+                const obs = new MutationObserver(() => mountDedicatedTestButton());
+                obs.observe(document.body, { childList: true, subtree: true });
+              }
             }
 
             function getAudioCtx() {
@@ -480,10 +541,7 @@ jobs:
                   'Тестовое напоминание: пора поесть или принять препарат'
                 );
                 if (res.ok) {
-                  const hh = pad2(res.at.getHours());
-                  const mm = pad2(res.at.getMinutes());
-                  const ss = pad2(res.at.getSeconds());
-                  setNativeNotifStatus('Уведомление поставлено на ' + hh + ':' + mm + ':' + ss + '. Заблокируй экран и проверь шторку.', anchorEl);
+                  setNativeNotifStatus('Уведомление поставлено на ' + pad2(res.at.getHours()) + ':' + pad2(res.at.getMinutes()) + ':' + pad2(res.at.getSeconds()) + '. Заблокируй экран и проверь шторку.', anchorEl);
                 } else {
                   setNativeNotifStatus('Не удалось поставить уведомление. Проверь разрешения на телефоне.', anchorEl);
                 }
@@ -491,19 +549,6 @@ jobs:
                 setNativeNotifStatus('Ошибка при постановке уведомления: ' + (e && e.message ? e.message : 'неизвестно'), anchorEl);
               }
             };
-
-            function attachNativeNotificationButtonHook() {
-              document.addEventListener('click', (e) => {
-                const btn = e.target && e.target.closest ? e.target.closest('button, [role="button"]') : null;
-                if (!btn) return;
-                const txt = (btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                if (txt.includes('проверить уведомление') || txt.includes('тест уведомления')) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  window.sytyiTestNotification(10000, btn);
-                }
-              }, true);
-            }
 
             function loadMeals() {
               try {
@@ -613,9 +658,7 @@ jobs:
             }
 
             function findMainMealButton(el) {
-              if (!el || el.closest('#sytyi-meal-modal')) {
-                return null;
-              }
+              if (!el || el.closest('#sytyi-meal-modal')) return null;
               let cur = el;
               for (let depth = 0; cur && cur !== document.body && depth < 5; depth++) {
                 const txt = (cur.innerText || cur.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -741,7 +784,7 @@ jobs:
 
             function initUI() {
               hookTimers();
-              attachNativeNotificationButtonHook();
+              observeSettingsModal();
               initMealUI();
               ensureNotificationsReady(false).catch(() => {});
             }
