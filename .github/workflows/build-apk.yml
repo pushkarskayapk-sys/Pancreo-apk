@@ -35,8 +35,12 @@ jobs:
             echo "INFO: @capacitor/haptics not in package.json, trying safe install..."
             npm install --no-save --legacy-peer-deps @capacitor/haptics || echo "WARNING: @capacitor/haptics install failed, will use navigator.vibrate fallback"
           fi
+          if ! node -e "const p=require('./package.json'); const d=Object.assign({},p.dependencies,p.devDependencies); process.exit(d['@capacitor/local-notifications']?0:1)" 2>/dev/null; then
+            echo "INFO: @capacitor/local-notifications not in package.json, trying safe install..."
+            npm install --no-save --legacy-peer-deps @capacitor/local-notifications || echo "WARNING: @capacitor/local-notifications install failed, will use fallback"
+          fi
 
-      - name: Patch sound, vibration engine, meal modal and settings integration
+      - name: Patch sound, vibration engine, notifications, meal modal and settings integration
         run: |
           python3 - <<'PY'
           import glob, json, os, re
@@ -97,9 +101,9 @@ jobs:
               color: #fff;
               font-size: 14px;
             }
-            .sytyi-settings-actions { display: flex; gap: 8px; margin-top: 12px; }
+            .sytyi-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
             .sytyi-settings-actions button {
-              flex: 1;
+              flex: 1 1 45%;
               padding: 10px;
               border: none;
               border-radius: 10px;
@@ -107,6 +111,15 @@ jobs:
               font-weight: 600;
               background: #2563eb;
               color: #fff;
+            }
+            .sytyi-settings-actions button.sytyi-btn-notif {
+              background: #0d9488;
+            }
+            .sytyi-notif-status {
+              margin-top: 8px;
+              font-size: 12px;
+              color: #a7f3d0;
+              min-height: 16px;
             }
 
             #sytyi-meal-backdrop {
@@ -248,6 +261,7 @@ jobs:
 
             const STORAGE_KEY = 'sytyi_alert_config_v1';
             const MEAL_LOG_KEY = 'sytyi_meal_entries_v1';
+            const CHANNEL_ID = 'sytyi_reminders';
             const FOOD_DB = [
               'Минтай на пару', 'Треска запечённая', 'Хек отварной', 'Свиная вырезка без жира',
               'Индейка (филе)', 'Куриная грудка', 'Зелёный чай некрепкий', 'Чёрный чай некрепкий',
@@ -262,6 +276,8 @@ jobs:
             const origSetTimeout = window.setTimeout.bind(window);
             let sharedAudioCtx = null;
             let lastTimerAlertAt = 0;
+            let lastScheduledAt = 0;
+            let notifReady = false;
             let activeSlotLabel = 'Основное';
             let selectedChips = new Set();
 
@@ -277,6 +293,78 @@ jobs:
               chime: [659.25, 880.0, 659.25],
               beep: [740.0, 740.0]
             };
+
+            function getLocalNotifPlugin() {
+              return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+            }
+
+            function setNotifStatus(msg) {
+              const el = document.getElementById('sytyi-notif-status');
+              if (el) el.textContent = msg;
+            }
+
+            async function ensureNotificationsReady(requestIfNeeded) {
+              const ln = getLocalNotifPlugin();
+              if (!ln) return { ok: false, reason: 'Плагин LocalNotifications не подключён' };
+              try {
+                if (typeof ln.createChannel === 'function') {
+                  await ln.createChannel({
+                    id: CHANNEL_ID,
+                    name: 'Напоминания о еде и препаратах',
+                    description: 'Сигналы таймера и приёмов пищи',
+                    importance: 5,
+                    visibility: 1,
+                    vibration: true
+                  });
+                }
+              } catch (e) {}
+              try {
+                if (typeof ln.checkPermissions === 'function') {
+                  const status = await ln.checkPermissions();
+                  if (status && status.display !== 'granted' && requestIfNeeded && typeof ln.requestPermissions === 'function') {
+                    const req = await ln.requestPermissions();
+                    notifReady = req && req.display === 'granted';
+                    return { ok: notifReady, reason: notifReady ? 'Разрешено' : 'Нет разрешения на уведомления' };
+                  }
+                  notifReady = !!(status && status.display === 'granted');
+                  return { ok: notifReady, reason: notifReady ? 'Разрешено' : 'Нет разрешения на уведомления' };
+                }
+              } catch (e) {}
+              return { ok: true, reason: 'Готово' };
+            }
+
+            async function scheduleSystemNotification(delayMs, title, body) {
+              const safeDelay = Math.max(1000, Math.min(Number(delayMs) || 10000, 86400000 * 7));
+              const atDate = new Date(Date.now() + safeDelay);
+              const id = Math.floor(100000 + (Date.now() % 899999));
+              const ln = getLocalNotifPlugin();
+              if (ln && typeof ln.schedule === 'function') {
+                await ensureNotificationsReady(true);
+                await ln.schedule({
+                  notifications: [{
+                    id: id,
+                    title: title || 'Сытый и Живой',
+                    body: body || 'Пора поесть или принять препарат',
+                    channelId: CHANNEL_ID,
+                    schedule: { at: atDate, allowWhileIdle: true },
+                    smallIcon: 'ic_launcher'
+                  }]
+                });
+                return { ok: true, mode: 'native', at: atDate };
+              }
+              if (typeof Notification !== 'undefined') {
+                if (Notification.permission === 'default' && typeof Notification.requestPermission === 'function') {
+                  await Notification.requestPermission();
+                }
+                if (Notification.permission === 'granted') {
+                  origSetTimeout(() => {
+                    try { new Notification(title || 'Сытый и Живой', { body: body || 'Напоминание' }); } catch (e) {}
+                  }, Math.min(safeDelay, 60000));
+                  return { ok: true, mode: 'web', at: atDate };
+                }
+              }
+              return { ok: false, mode: 'none', at: atDate };
+            }
 
             function getAudioCtx() {
               const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -365,12 +453,33 @@ jobs:
               await Promise.all([triggerTone(cfg.sound), triggerHaptics(cfg.vibration)]);
             };
 
+            window.sytyiTestNotification = async function (delayMs) {
+              const ms = delayMs || 10000;
+              try {
+                const res = await scheduleSystemNotification(
+                  ms,
+                  'Сытый и Живой',
+                  'Тестовое напоминание: проверьте приём пищи или препарат'
+                );
+                if (res.ok) {
+                  const hh = String(res.at.getHours()).padStart(2, '0');
+                  const mm = String(res.at.getMinutes()).padStart(2, '0');
+                  const ss = String(res.at.getSeconds()).padStart(2, '0');
+                  setNotifStatus('Запланировано на ' + hh + ':' + mm + ':' + ss + ' (заблокируйте экран)');
+                } else {
+                  setNotifStatus('Уведомление не запланировано: проверьте разрешения');
+                }
+              } catch (e) {
+                setNotifStatus('Ошибка планирования уведомления');
+              }
+            };
+
             function buildSettingsCard() {
               const card = document.createElement('div');
               card.id = 'sytyi-settings-card';
               card.className = 'sytyi-settings-card';
               card.innerHTML =
-                '<h4>Звук и вибрация таймера</h4>' +
+                '<h4>Звук, вибрация и уведомления</h4>' +
                 '<label for="sytyi-sound-select">Тип звука</label>' +
                 '<select id="sytyi-sound-select">' +
                   '<option value="gong">Мягкий гонг</option>' +
@@ -387,17 +496,24 @@ jobs:
                 '</select>' +
                 '<div class="sytyi-settings-actions">' +
                   '<button id="sytyi-btn-test" type="button">Тест</button>' +
-                '</div>';
+                  '<button id="sytyi-btn-notif-test" class="sytyi-btn-notif" type="button">Тест уведомления (10 сек)</button>' +
+                '</div>' +
+                '<div id="sytyi-notif-status" class="sytyi-notif-status"></div>';
 
               const soundSel = card.querySelector('#sytyi-sound-select');
               const vibSel = card.querySelector('#sytyi-vib-select');
               const btnTest = card.querySelector('#sytyi-btn-test');
+              const btnNotif = card.querySelector('#sytyi-btn-notif-test');
               soundSel.value = window.sytyiAlertConfig.sound;
               vibSel.value = window.sytyiAlertConfig.vibration;
 
               soundSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
               vibSel.addEventListener('change', () => saveConfig({ sound: soundSel.value, vibration: vibSel.value }));
               btnTest.addEventListener('click', () => window.sytyiTestAlert(soundSel.value, vibSel.value));
+              btnNotif.addEventListener('click', () => window.sytyiTestNotification(10000));
+              ensureNotificationsReady(false).then((st) => {
+                if (st && st.reason) setNotifStatus('Статус: ' + st.reason);
+              }).catch(() => {});
               return card;
             }
 
@@ -572,11 +688,20 @@ jobs:
             function hookTimers() {
               window.setTimeout = function (fn, delay, ...args) {
                 if (typeof fn === 'function' && typeof delay === 'number' && delay >= 5000) {
+                  const now = Date.now();
+                  if (delay >= 60000 && now - lastScheduledAt > 10000) {
+                    lastScheduledAt = now;
+                    scheduleSystemNotification(
+                      delay,
+                      'Сытый и Живой',
+                      'Время следующего приёма пищи или препарата'
+                    ).catch(() => {});
+                  }
                   const wrapped = function (...fArgs) {
                     const res = fn.apply(this, fArgs);
-                    const now = Date.now();
-                    if (now - lastTimerAlertAt > 1500) {
-                      lastTimerAlertAt = now;
+                    const firedAt = Date.now();
+                    if (firedAt - lastTimerAlertAt > 1500) {
+                      lastTimerAlertAt = firedAt;
                       const cfg = window.sytyiAlertConfig || loadConfig();
                       Promise.all([triggerTone(cfg.sound), triggerHaptics(cfg.vibration)]).catch(() => {});
                     }
@@ -657,6 +782,7 @@ jobs:
               hookTimers();
               initMealUI();
               observeSettingsView();
+              ensureNotificationsReady(false).catch(() => {});
             }
 
             if (document.readyState === 'loading') {
@@ -707,20 +833,26 @@ jobs:
           manifests = glob.glob("android/**/src/main/AndroidManifest.xml", recursive=True)
           if not manifests:
               print("WARNING: No AndroidManifest.xml found under android/")
+          extra_perms = [
+              "android.permission.VIBRATE",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.SCHEDULE_EXACT_ALARM",
+          ]
           for manifest_path in manifests:
               with open(manifest_path, "r", encoding="utf-8") as f:
                   xml = f.read()
-              if "android.permission.VIBRATE" not in xml:
-                  perm_line = '    <uses-permission android:name="android.permission.VIBRATE" />\n'
-                  xml_new, count = re.subn(r"(<application\b)", perm_line + r"\1", xml, count=1)
+              missing = [p for p in extra_perms if p not in xml]
+              if missing:
+                  perm_lines = "".join(f'    <uses-permission android:name="{p}" />\n' for p in missing)
+                  xml_new, count = re.subn(r"(<application\b)", perm_lines + r"\1", xml, count=1)
                   if count:
                       with open(manifest_path, "w", encoding="utf-8") as f:
                           f.write(xml_new)
-                      print(f"INFO: Added VIBRATE permission to {manifest_path}")
+                      print(f"INFO: Added permissions {missing} to {manifest_path}")
                   else:
                       print(f"WARNING: <application> tag not found in {manifest_path}")
               else:
-                  print(f"INFO: VIBRATE permission already present in {manifest_path}")
+                  print(f"INFO: Notification and VIBRATE permissions already present in {manifest_path}")
 
           src = "www/icon-512.png"
           if os.path.exists(src):
